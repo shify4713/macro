@@ -1,0 +1,157 @@
+name: Build Pulse Macro Module JAR
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate SRG compile stubs
+        run: |
+          mkdir -p stubs/net/eq2online/macros/scripting/api
+          mkdir -p stubs/org/lwjgl/input
+          mkdir -p stubs/net/minecraft/launchwrapper
+          mkdir -p stubs/net/minecraft/util
+          mkdir -p stubs/net/minecraft/client/gui
+
+          cat << 'EOF' > stubs/net/eq2online/macros/scripting/api/APIVersion.java
+          package net.eq2online.macros.scripting.api;
+          import java.lang.annotation.*;
+          @Retention(RetentionPolicy.RUNTIME)
+          @Target(ElementType.TYPE)
+          public @interface APIVersion { int value(); }
+          EOF
+
+          cat << 'EOF' > stubs/net/eq2online/macros/scripting/api/IMacrosAPIModule.java
+          package net.eq2online.macros.scripting.api;
+          public interface IMacrosAPIModule { void onInit(); }
+          EOF
+
+          cat << 'EOF' > stubs/net/eq2online/macros/scripting/api/IVariableProvider.java
+          package net.eq2online.macros.scripting.api;
+          import java.util.Set;
+          public interface IVariableProvider extends IMacrosAPIModule {
+              void updateVariables(boolean clock);
+              Object getVariable(String variableName);
+              Set<String> getVariables();
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/eq2online/macros/scripting/VariableCache.java
+          package net.eq2online.macros.scripting;
+          import net.eq2online.macros.scripting.api.IVariableProvider;
+          import java.util.*;
+          public abstract class VariableCache implements IVariableProvider {
+              @Override public void onInit() {}
+              @Override public void updateVariables(boolean clock) {}
+              @Override public Object getVariable(String variableName) { return null; }
+              @Override public Set<String> getVariables() { return Collections.emptySet(); }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/org/lwjgl/input/Keyboard.java
+          package org.lwjgl.input;
+          public class Keyboard {
+              public static final int KEY_HOME = 199;
+              public static final int KEY_ESCAPE = 1;
+              public static final int KEY_RETURN = 28;
+              public static final int KEY_BACK = 14;
+              public static boolean isKeyDown(int key) { return false; }
+              public static String getKeyName(int key) { return ""; }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/launchwrapper/LaunchClassLoader.java
+          package net.minecraft.launchwrapper;
+          import java.net.URL;
+          import java.net.URLClassLoader;
+          public class LaunchClassLoader extends URLClassLoader {
+              public LaunchClassLoader(URL[] urls) { super(urls); }
+              @Override public void addURL(URL url) { super.addURL(url); }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/util/IChatComponent.java
+          package net.minecraft.util;
+          public interface IChatComponent { String func_150260_c(); }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/util/ChatComponentText.java
+          package net.minecraft.util;
+          public class ChatComponentText implements IChatComponent {
+              public ChatComponentText(String msg) {}
+              @Override public String func_150260_c() { return ""; }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/client/gui/FontRenderer.java
+          package net.minecraft.client.gui;
+          public class FontRenderer {
+              public int func_78261_a(String text, int x, int y, int color) { return 0; }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/client/gui/Gui.java
+          package net.minecraft.client.gui;
+          public class Gui {
+              public static void func_73734_a(int left, int top, int right, int bottom, int color) {}
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/client/gui/GuiScreen.java
+          package net.minecraft.client.gui;
+          public class GuiScreen extends Gui {
+              public net.minecraft.client.Minecraft field_146297_k;
+              public int field_146294_l;
+              public int field_146295_m;
+              public FontRenderer field_146289_q;
+              public void func_73866_w_() {}
+              public void func_73863_a(int mouseX, int mouseY, float partialTicks) {}
+              protected void func_73869_a(char typedChar, int keyCode) {}
+              protected void func_73864_a(int mouseX, int mouseY, int mouseButton) {}
+              public boolean func_73868_f() { return false; }
+          }
+          EOF
+
+          cat << 'EOF' > stubs/net/minecraft/client/Minecraft.java
+          package net.minecraft.client;
+          import java.io.File;
+          import net.minecraft.client.gui.GuiScreen;
+          public class Minecraft {
+              public File field_71412_D;
+              public GuiScreen field_71462_r;
+              public Object field_71439_g;
+              public Object field_71441_e;
+              public static Minecraft func_71410_x() { return null; }
+              public void func_147108_a(GuiScreen screen) {}
+          }
+          EOF
+
+      - name: Compile PulseCore.dll and module_pulse_api16.jar
+        run: |
+          mkdir -p build/stubs build/core build/module/assets/pulse out
+          javac --release 8 -d build/stubs $(find stubs -name "*.java")
+          javac --release 8 -cp build/stubs -d build/core PulseCore.java
+          jar cf build/module/assets/pulse/PulseCore.dll -C build/core .
+          javac --release 8 -cp build/stubs:build/core -d build/module VariableProviderPulse.java
+          printf "Manifest-Version: 1.0
+Created-By: Pulse-Module
+" > MANIFEST.MF
+          jar cfm out/module_pulse_api16.jar MANIFEST.MF -C build/module .
+
+      - name: Upload module_pulse_api16.jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: module_pulse_api16
+          path: out/module_pulse_api16.jar
